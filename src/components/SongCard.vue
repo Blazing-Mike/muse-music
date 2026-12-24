@@ -1,7 +1,8 @@
 <script setup>
-import { usePlayerStore } from '../stores/playerStore';
-import IconPlay from './icons/IconPlay.vue';
-const { playTrack } = usePlayerStore();
+import { usePlayerStore } from '../stores/playerStore'
+import IconPlay from './icons/IconPlay2.vue'
+
+const { playTrack } = usePlayerStore()
 
 defineProps({
   track: {
@@ -12,48 +13,52 @@ defineProps({
 </script>
 
 <template>
-  <div class="song-card">
-    <div class="song-card__image">
-      <IconPlay class="play" @click="playTrack(track)" />
-      <img :src="track.album.images[0].url" alt="Album cover" />
-    </div>
-
-    <div class="song-card__info">
-      <h3>{{ track.name }}</h3>
-      <p>{{ track.artists[0].name }}</p>
-    </div>
-  </div>
+  <button
+    type="button"
+    class="song-card"
+    :aria-label="`Play ${track.name} by ${track.artists?.[0]?.name}`"
+    @click="playTrack(track)"
+  >
+    <span class="art">
+      <img :src="track.album?.images?.[0]?.url" alt="" class="cover" />
+      <span class="play"><IconPlay /></span>
+    </span>
+    <span class="name truncate">{{ track.name }}</span>
+    <span class="muted truncate">{{ track.artists?.[0]?.name }}</span>
+  </button>
 </template>
 
 <style scoped>
 .song-card {
-  display: flex;
-  flex-direction: column;
-  padding: 1rem;
-  border-radius: 0.5rem;
-  margin-bottom: 1rem;
+  display: grid;
+  min-width: 0;
+  text-align: left;
+  border-radius: var(--radius);
 }
 
-.song-card__image {
+.art {
   position: relative;
-  margin-right: 1rem;
-}
-
-.song-card__image img {
-  width: 160px;
-  height: 160px;
-  object-fit: cover;
-  border-radius: 0.5rem;
-}
-
-.song-card__info h3 {
-  margin: 0;
-  color: white;
+  margin-bottom: 0.625rem;
 }
 
 .play {
   position: absolute;
-  bottom: 40%;
-  left: 30%;
+  right: 0.5rem;
+  bottom: 0.5rem;
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  border-radius: 50%;
+  color: var(--on-accent);
+  background: var(--accent);
+}
+
+.name {
+  font-weight: 600;
+}
+
+.muted {
+  font-size: 0.875rem;
 }
 </style>

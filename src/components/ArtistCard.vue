@@ -8,24 +8,25 @@ defineProps({
 </script>
 
 <template>
-  <div class="flex-center flex-col">
-    <img :src="artist.images[0].url" alt="Artist" class="artist-image" />
-    <p class="artist-name">{{ artist.name }}</p>
+  <div class="artist-card">
+    <img v-if="artist.images?.length" :src="artist.images[0].url" alt="" class="cover" />
+    <div v-else class="cover"></div>
+    <p class="truncate">{{ artist.name }}</p>
   </div>
 </template>
 
 <style scoped>
-.artist-name {
-  font-size: 1.2rem;
-  font-weight: 500;
-  color: white;
+.artist-card {
+  min-width: 0;
+  text-align: center;
 }
 
-.artist-image {
-  width: 9rem;
-  height: 9rem;
+.cover {
   border-radius: 50%;
-  margin: 0 auto;
-  margin-bottom: 1rem;
+}
+
+p {
+  margin-top: 0.625rem;
+  font-weight: 600;
 }
 </style>

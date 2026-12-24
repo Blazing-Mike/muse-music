@@ -1,223 +1,114 @@
 <script setup>
-import { onMounted, ref, watch } from 'vue'
+import TrackRow from '@/components/TrackRow.vue'
+import { ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
+import { useSpotifyApi } from '../composables/useSpotifyApi'
 import { usePlayerStore } from '../stores/playerStore'
-import { fetchWebApi } from '../utils/fetchWebApi'
+import { usePlaylistsStore } from '../stores/playlistsStore'
 
 const route = useRoute()
 const playlist = ref(null)
 const loading = ref(false)
 const error = ref(null)
-const { playTrack, setPlaylist, currentTrack } = usePlayerStore()
+const { getPlaylist } = useSpotifyApi()
+const { playPlaylist } = usePlayerStore()
+const { playlists } = usePlaylistsStore()
 
-const playTrackFromPlaylist = (track, index) => {
-  setPlaylist(playlist.value.tracks.items)
-  playTrack(track, index)
-}
+watch(
+  // The revision changes when a song is added to this playlist
+  [() => route.params.id, () => playlists.revisions[route.params.id]],
+  async ([id], [previousId], onCleanup) => {
+    // The param disappears when navigating away from this page
+    if (!id) return
+    let isStale = false
+    onCleanup(() => (isStale = true))
 
-watch(() => route.params.id, fetchData, { immediate: true })
-
-async function fetchData(id) {
-  error.value = playlist.value = null
-  loading.value = true
-
-  try {
-    playlist.value = await fetchWebApi(`v1/playlists/${id}`, 'GET')
-  } catch (err) {
-    error.value = err.toString()
-  } finally {
-    loading.value = false
-  }
-}
-
-onMounted(async () => {
-  const playlistId = route.params.id
-  playlist.value = await fetchWebApi(`v1/playlists/${playlistId}`, 'GET')
-  if (playlist.value.tracks.items.length > 0) {
-    playTrackFromPlaylist(playlist.value.tracks.items[0], 0) // Play the first track immediately
-  }
-})
-
-const isCurrentTrack = (trackId) => {
-  return currentTrack.value && currentTrack.value.id === trackId
-}
-
-const convertmstoMinutes = (ms) => {
-  let minutes = Math.floor(ms / 60000)
-  let seconds = ((ms % 60000) / 1000).toFixed(0)
-  return `${minutes}:${seconds < 10 ? '0' : ''}${seconds}`
-}
+    error.value = null
+    if (id !== previousId) playlist.value = null
+    loading.value = true
+    try {
+      const loaded = await getPlaylist(id)
+      if (!isStale) playlist.value = loaded
+    } catch {
+      if (!isStale) error.value = 'This playlist could not be loaded.'
+    } finally {
+      if (!isStale) loading.value = false
+    }
+  },
+  { immediate: true }
+)
 </script>
 
 <template>
-  <div class="playlist mx-auto w-80">
-    <div class="flex flex-wrap gap-2 playlist-info">
-      <div class="cover-container">
-        <img :src="playlist?.images[0].url" alt="Playlist cover" class="playlist-cover" />
-      </div>
-
-      <div>
-        <p class="tag">playlist</p>
-        <h1 class="playlist-name">{{ playlist?.name }}</h1>
-        <p>
-          Created by: <span class="owner"> {{ playlist?.owner.display_name }} </span>
-        </p>
-        <p>
-          Tracks: <span class="tracks"> {{ playlist?.tracks.total }}</span>
-        </p>
+  <div class="page">
+    <div v-if="playlist" class="playlist-info">
+      <img v-if="playlist.images?.length" :src="playlist.images[0].url" alt="" class="cover" />
+      <div v-else class="cover"></div>
+      <div class="details">
+        <h1 class="page-title">{{ playlist.name }}</h1>
+        <p class="muted">By {{ playlist.owner?.display_name }}, {{ playlist.total }} songs</p>
         <button
-          @click="playTrackFromPlaylist(playlist.tracks.items[0].track, 0)"
-          class="btn play-icon"
+          type="button"
+          class="btn btn-primary"
+          :disabled="playlist.items && !playlist.total"
+          @click="playPlaylist(playlist)"
         >
           Play
         </button>
       </div>
     </div>
 
-    <ul v-if="playlist?.tracks?.items?.length">
-      <div class="flex-center between table-heading">
-        <p class="tag">Track</p>
-        <p class="tag album-title">Album</p>
-        <p class="tag duration-title">Duration</p>
-      </div>
-      <li
-        v-for="track in playlist.tracks.items"
-        :key="track.track.id"
-        @click="playTrack(track.track, index)"
-        :class="{ active: isCurrentTrack(track.track.id) }"
-      >
-        <div class="flex-align-center between">
-          <div class="flex gap-2">
-            <img :src="track.track.album.images[2].url" alt="Album cover" class="track-image" />
+    <p v-if="error" class="notice" role="alert">{{ error }}</p>
+    <p v-else-if="loading && !playlist" class="notice">Loading...</p>
+    <p v-else-if="playlist && !playlist.tracks.length" class="notice">
+      {{
+        playlist.total
+          ? 'This playlist has no songs that can be shown here.'
+          : 'No songs to show. Add some from search. Spotify only shares the songs in your own playlists.'
+      }}
+    </p>
 
-            <div class="track-info flex">
-              <h1 class="track-name">{{ track.track.name }}</h1>
-              <p>
-                {{ track.track.artists[0].name }}
-              </p>
-            </div>
-          </div>
-
-          <p class="track-album">
-            <span class=""> {{ track.track.album.name }}</span>
-          </p>
-
-          <p class="track-duration">
-            <span class=""> {{ convertmstoMinutes(track.track.duration_ms) }}</span>
-          </p>
-        </div>
-      </li>
+    <ul v-if="playlist?.tracks.length" class="tracks">
+      <TrackRow
+        v-for="track in playlist.tracks"
+        :key="track.position"
+        :track="track"
+        @play="playPlaylist(playlist, track.position)"
+      />
     </ul>
+    <p v-if="playlist?.tracks.length && playlist.total > playlist.entryCount" class="notice">
+      Showing the first {{ playlist.entryCount }} of {{ playlist.total }}. Play continues through
+      the whole playlist.
+    </p>
   </div>
 </template>
 
 <style scoped>
-.playlist {
-  padding: 1rem 0;
-  min-height: 100vh;
-  margin-bottom: 3rem;
-}
-
 .playlist-info {
-  margin: 2rem 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 1.5rem;
 }
 
-ul {
-  list-style-type: none;
-  padding: 10px 0;
+.cover {
+  width: clamp(8rem, 30cqi, 13rem);
 }
 
-li {
-  margin-bottom: 1rem;
-  padding: 20px;
+.details {
+  flex: 1 1 14rem;
+  min-width: 0;
 }
 
-li:hover,
-li.active {
-  background: hsla(160, 100%, 37%, 0.2);
-  border-radius: 0.5rem;
-}
-
-.playlist-cover {
-  width: 200px;
-  height: 200px;
-  object-fit: cover;
-  border-radius: 0.5rem;
-  margin-right: 1rem;
-}
-
-.tag {
-  text-transform: uppercase;
-  color: hsla(160, 100%, 37%, 1);
-  font-weight: 500;
-}
-
-.playlist-name {
-  text-transform: capitalize;
-  font-weight: 600;
-  color: white;
-}
-
-.owner,
-.tracks {
-  color: white;
-}
-
-.track-info {
-  flex-direction: column;
-  min-width: 17rem;
-}
-.track-image {
-  border-radius: 10px;
-}
-
-.track-name {
-  margin-right: 1rem;
-  color: white;
-  font-size: 1rem;
-  font-weight: 500;
-}
-
-.album-title,
-.track-album {
-  display: none;
-}
-
-.table-heading {
-  padding: 10px;
-}
-
-@media (min-width: 768px) {
-  .table-heading {
-    padding: 10px 20px;
-  }
-
-  .album-title,
-  .track-album {
-    display: block;
-  }
-
-  .track-album {
-
-    
-  }
-
-  .album-title {
-    padding-left: 10rem;
-  }
-}
-
-.cover-container {
-  position: relative;
+.page-title {
+  overflow-wrap: anywhere;
 }
 
 .btn {
-  background: hsla(160, 100%, 37%, 1);
-  color: white;
-  padding: 10px 20px;
-  border-radius: 5px;
-  cursor: pointer;
-  border: transparent;
   margin-top: 1rem;
+}
+
+.tracks {
+  margin-top: 1.5rem;
 }
 </style>

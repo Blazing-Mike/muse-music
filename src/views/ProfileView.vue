@@ -1,104 +1,86 @@
 <script setup>
-import { onMounted, reactive, ref } from 'vue'
+import { onMounted, ref } from 'vue'
 import { useSpotifyApi } from '../composables/useSpotifyApi'
+import { usePlaylistsStore } from '../stores/playlistsStore'
 
-const { getTopTracks, getProfile, getUserPlaylists } = useSpotifyApi()
-const topTracks = ref([])
+const { getProfile } = useSpotifyApi()
+const { playlists, loadPlaylists } = usePlaylistsStore()
 const profile = ref(null)
-const profileImage = ref(null)
-const playlists = ref([])
-const playlistCount = ref(0)
-const iframeURL = ref(
-  'https://open.spotify.com/embed/playlist/2cWJyJQ079pXm40JoOGie3?utm_source=generator&theme=0`'
-)
+const error = ref('')
+
+const iframeURL =
+  'https://open.spotify.com/embed/playlist/2cWJyJQ079pXm40JoOGie3?utm_source=generator&theme=0'
 
 onMounted(async () => {
-  topTracks.value = await getTopTracks()
-  profile.value = await getProfile()
-  profileImage.value = profile.value.images[1].url
-  playlists.value = await getUserPlaylists()
-  playlistCount.value = playlists.value.length
-})
-
-const framestyleObject = reactive({
-  minHeight: '360px',
-  width: '100%',
-  margin: '0 auto'
+  loadPlaylists()
+  try {
+    profile.value = await getProfile()
+  } catch {
+    error.value = 'Your profile could not be loaded.'
+  }
 })
 </script>
 
 <template>
-  <div class="profile-section">
-    <div class="profile-image">
-      <img :src="profileImage" alt="" class="" />
+  <div class="page">
+    <p v-if="error" class="notice" role="alert">{{ error }}</p>
+    <div v-if="profile" class="profile">
+      <img v-if="profile.images?.length" :src="profile.images[0].url" alt="" class="cover avatar" />
+      <div class="details">
+        <h1 class="page-title">{{ profile.display_name }}</h1>
+        <p class="stats muted">
+          <span v-if="playlists.loaded">Playlists: {{ playlists.items.length }}</span>
+          <span v-if="profile.followers">Followers: {{ profile.followers.total }}</span>
+          <a
+            v-if="profile.external_urls?.spotify"
+            :href="profile.external_urls.spotify"
+            class="link"
+            target="_blank"
+            rel="noopener"
+            >Open in Spotify</a
+          >
+        </p>
+      </div>
     </div>
-  </div>
 
-  <div class="profile-text">
-    <h1>{{ profile?.display_name }}</h1>
-
-    <div class="flex-align-center gap-1">
-      <p>Followers: {{ profile?.followers.total }}</p>
-      <p>{{ playlistCount }} Public playlist</p>
-      <a :href="profile?.external_urls.spotify" class="" target="_blank">{{ profile?.id }}</a>
-    </div>
-  </div>
-
-  <div class="about">
-    <div class="frame">
-      <iframe
-        title="Spotify Embed: Recommendation Playlist "
-        :src="iframeURL"
-        width="100%"
-        height="100%"
-        :style="framestyleObject"
-        frameBorder="0"
-        allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture"
-        loading="lazy"
-      />
-    </div>
+    <iframe
+      class="section"
+      title="Spotify Embed: Recommendation Playlist"
+      :src="iframeURL"
+      allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture"
+      loading="lazy"
+    />
   </div>
 </template>
 
-<style>
+<style scoped>
+.profile {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 1.5rem;
+}
 
-  .about {
-    min-width: 20rem;
-    margin: 2rem;
-    display: flex;
-    align-items: center;
-  }
+.avatar {
+  width: clamp(6rem, 25cqi, 10rem);
+  border-radius: 50%;
+}
 
-  .list-item {
-    color: white;
-    font-size: 2rem;
-  }
+.details {
+  min-width: 0;
+}
 
-  .profile-section {
-    position: relative;
-    padding: 170px 0;
-    background: hsla(160, 100%, 37%, 1);
-    width: 100%;
-  }
+.stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.25rem;
+  margin-top: 0.5rem;
+}
 
-  .profile-image {
-    position: absolute;
-    border: 5px solid #000;
-    border-radius: 50%;
-    width: 200px;
-    height: 200px;
-    left: 30px;
-    bottom: -40px;
-  }
-  .profile-image img {
-    object-fit: cover;
-    width: 100%;
-    height: 100%;
-    border-radius: 50%;
-  }
-
-  .profile-text {
-    margin: 3rem;
-  }
-
+iframe {
+  width: 100%;
+  height: 22.5rem;
+  border: 0;
+  border-radius: 0.75rem;
+}
 </style>

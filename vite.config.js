@@ -10,6 +10,12 @@ export default defineConfig({
     vue(),
     vueDevTools(),
   ],
+  server: {
+    // Spotify rejects localhost redirect URIs, and the port must match the registered one
+    host: '127.0.0.1',
+    port: 5173,
+    strictPort: true
+  },
   resolve: {
     alias: {
       '@': fileURLToPath(new URL('./src', import.meta.url))
