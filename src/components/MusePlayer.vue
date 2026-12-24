@@ -1,6 +1,10 @@
 <script setup>
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed } from 'vue'
 import { usePlayerStore } from '../stores/playerStore'
+import { useQueueStore } from '../stores/queueStore'
+import { formatTime } from '../utils/formatTime'
+import LikeButton from './LikeButton.vue'
+import AppIcon from './icons/AppIcon.vue'
 import IconNext from './icons/IconNext.vue'
 import IconPause from './icons/IconPause.vue'
 import IconPlay from './icons/IconPlay2.vue'
@@ -8,147 +12,240 @@ import IconPlay from './icons/IconPlay2.vue'
 const {
   isPlaying,
   currentTrack,
-  currentTrackIndex,
+  currentTime,
+  duration,
   progress,
-  playTrack,
+  error,
+  hasNext,
+  hasPrev,
+  resumeTrack,
   pauseTrack,
-  getUsersQueue,
   playNextTrack,
   playPrevTrack
 } = usePlayerStore()
-//const playButtonLabel = computed(() => (isPlaying.value ? IconPause : IconPlay))
-const artists = computed(() => (currentTrack.value ? currentTrack.value.artists : []))
-const playerImage = computed(() => (currentTrack.value ? currentTrack.value.album.images[2] : ''))
-const queue = ref([])
-watch(currentTrack, (newTrack) => {
-  if (newTrack) {
-    console.log('Track changed:', newTrack)
-  }
-})
+const { queue, toggleQueue } = useQueueStore()
 
-const progressStyleObject = computed(() => ({
-  width: `${progress.value}%`
-}))
-
-const time = computed(() => {
-  const minutes = Math.floor(progress.value / 60)
-  const seconds = Math.floor(progress.value % 60)
-  return `${minutes}:${seconds < 10 ? '0' : ''}${seconds}`
-})
-
-onMounted(async () => {
-  queue.value = await getUsersQueue()
-  console.log('Queue:', queue)
-})
+const artists = computed(() => currentTrack.value?.artists?.map((artist) => artist.name).join(', '))
+const cover = computed(() => currentTrack.value?.album?.images?.at(-1)?.url)
 </script>
 
 <template>
-  <div class="queue-container">
-    <ul>
-      <li v-for="track in queue" :key="track.id">
-        <p>{{ track.name }}</p>
-      </li>
-    </ul>
-  </div>
-  <div class="player flex-align-center flex-wrap gap-2" v-if="currentTrack">
-    <div class="track-item flex-align-center gap-1">
-      <div class="song-card__image">
-        <img :src="playerImage.url" alt="Album cover" class="player-image" />
-      </div>
-      <div class="song-card__info">
-        <h3 class="title">{{ currentTrack?.name }}</h3>
-        <div class="flex">
-          <p class="flex-align-center" v-for="artist in artists" :key="artist.id">
-            {{ artist.name }}<span v-if="artists.length > 1">,</span>
-          </p>
+  <div v-if="currentTrack || error" class="player-bar">
+    <p v-if="error" class="player-error" role="status">{{ error }}</p>
+    <div v-if="currentTrack" class="player">
+      <div class="track">
+        <img :src="cover" alt="" class="cover" />
+        <div class="text">
+          <p class="title truncate">{{ currentTrack.name }}</p>
+          <p class="muted truncate">{{ artists }}</p>
         </div>
+        <LikeButton :track="currentTrack" class="like" />
       </div>
-    </div>
 
-    <button @click="playPrevTrack" :disabled="currentTrackIndex <= 0" class="prev-button">
-      <IconNext />
-    </button>
-
-    <button @click="isPlaying ? pauseTrack() : playTrack(currentTrack)" class="play-button">
-      <div v-if="isPlaying">
-        <IconPause />
+      <div class="buttons">
+        <button
+          type="button"
+          class="icon-btn prev-button"
+          aria-label="Previous track"
+          :disabled="!hasPrev"
+          @click="playPrevTrack"
+        >
+          <IconNext />
+        </button>
+        <button
+          type="button"
+          class="play-button"
+          :aria-label="isPlaying ? 'Pause' : 'Play'"
+          @click="isPlaying ? pauseTrack() : resumeTrack()"
+        >
+          <IconPause v-if="isPlaying" class="pause-icon" />
+          <IconPlay v-else />
+        </button>
+        <button
+          type="button"
+          class="icon-btn next-button"
+          aria-label="Next track"
+          :disabled="!hasNext"
+          @click="playNextTrack"
+        >
+          <IconNext />
+        </button>
       </div>
-      <div v-else>
-        <IconPlay />
-      </div>
-    </button>
 
-    <button @click="playNextTrack" class="next-bttuon">
-      <IconNext />
-    </button>
-
-    <div class="controls">
-      <div class="flex-align-center gap-1">
-        <span>0:00</span>
+      <div class="timeline">
+        <span class="time">{{ formatTime(currentTime) }}</span>
         <div class="progress-bar">
-          <div class="progress" :style="progressStyleObject"></div>
+          <div class="progress" :style="{ width: `${progress}%` }"></div>
         </div>
-        <span>{{ time }}</span>
+        <span class="time">{{ formatTime(duration) }}</span>
       </div>
+
+      <button
+        type="button"
+        class="icon-btn queue-button"
+        aria-label="Queue"
+        title="Queue"
+        :aria-expanded="queue.open"
+        @click="toggleQueue"
+      >
+        <AppIcon name="queue" />
+      </button>
     </div>
   </div>
 </template>
 
 <style scoped>
+.player-bar {
+  background: var(--surface-raised);
+}
+
+.player-error {
+  padding: 0.5rem 1rem;
+  color: var(--danger);
+}
+
+/* Phone: one compact row with the timeline along the top edge */
 .player {
-  width: 100%;
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.5rem 0.5rem 0.5rem 0.75rem;
+}
+
+.track {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.cover {
+  flex: none;
+  width: 2.75rem;
+  height: 2.75rem;
+  border-radius: 0.25rem;
+}
+
+.text {
+  min-width: 0;
 }
 
 .title {
-  color: white;
   font-weight: 600;
 }
 
-.player-image {
-  border-radius: 10px;
+.text .muted,
+.time {
+  font-size: 0.875rem;
 }
 
-.controls {
+.like,
+.time {
+  display: none;
+}
+
+.buttons {
   display: flex;
   align-items: center;
-  gap: 1rem;
 }
 
-.progress-bar {
-  min-width: 100%;
-  height: 5px;
-  background-color: #ddd;
-  position: relative;
+.buttons .icon-btn {
+  width: 2.5rem;
+  color: var(--text);
 }
 
-@media (min-width: 768px) {
-  .progress-bar {
-    min-width: 400px;
-  }
-}
-
-.progress {
-  height: 100%;
-  background-color: #4caf50;
-}
-
-.queue-container {
-  position: fixed;
-  right: 0;
-  height: 600px;
-  background-color: rgba(0, 0, 0, 0.5);
-}
-
-.play-button,
-.next-bttuon,
-.prev-button {
-  background: none;
-  border: none;
-  cursor: pointer;
-  color: white;
+.buttons .icon-btn svg {
+  width: 1.25rem;
+  height: 1.25rem;
 }
 
 .prev-button {
   transform: rotate(180deg);
+}
+
+.play-button {
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  border-radius: 50%;
+  color: var(--on-accent);
+  background: var(--accent);
+}
+
+.pause-icon {
+  width: 1.125rem;
+}
+
+.timeline {
+  position: absolute;
+  inset: 0 0 auto;
+}
+
+.progress-bar {
+  height: 3px;
+  background: var(--line);
+}
+
+.progress {
+  height: 100%;
+  background: var(--accent);
+}
+
+@media (min-width: 60rem) {
+  .player {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr) minmax(0, 1fr);
+    grid-template-areas: 'track buttons queue' 'track timeline queue';
+    padding: 0.75rem 1.25rem;
+  }
+
+  .track {
+    grid-area: track;
+  }
+
+  .cover {
+    width: 3.5rem;
+    height: 3.5rem;
+  }
+
+  .like {
+    display: inline-grid;
+  }
+
+  .buttons {
+    grid-area: buttons;
+    justify-content: center;
+    gap: 0.5rem;
+  }
+
+  .timeline {
+    grid-area: timeline;
+    position: static;
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+  }
+
+  .time {
+    display: block;
+    min-width: 2.5rem;
+    color: var(--text-muted);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .progress-bar {
+    flex: 1;
+    height: 4px;
+    border-radius: 2px;
+    overflow: hidden;
+  }
+
+  .queue-button {
+    grid-area: queue;
+    justify-self: end;
+  }
 }
 </style>

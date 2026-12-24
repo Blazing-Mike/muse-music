@@ -1,78 +1,42 @@
 <script setup>
-import { useRoute, useRouter } from 'vue-router';
+import AppIcon from './icons/AppIcon.vue'
+
 defineProps({
   playlist: {
     type: Object,
     required: true
   }
 })
-const router = useRouter()
-const route = useRoute()
-
-const viewPlaylist = (playlistId) => {
-  if (route.name === 'playlist' && route.params.id === playlistId) {
-    return
-  }
-  router.push({ name: 'playlist', params: { id: playlistId } })
-}
 </script>
 
 <template>
-  <div class="playlist-card">
-    <div class="playlist-card__image">
-      <div v-if="playlist.images" class="">
-        <img  :src="playlist.images[0].url" alt="Album cover" />
-        </div>
-    
-      <div v-if="playlist.images == null" class="image-box"></div>
-    </div>
-    <div class="playlist-card__info">
-      <h3 @click="viewPlaylist(playlist.id)">{{ playlist.name }}</h3>
-    </div>
-  </div>
+  <RouterLink :to="{ name: 'playlist', params: { id: playlist.id } }" class="playlist-card">
+    <img v-if="playlist.images?.length" :src="playlist.images[0].url" alt="" class="cover" />
+    <div v-else class="cover empty"><AppIcon name="library" /></div>
+    <h3 class="truncate">{{ playlist.name }}</h3>
+  </RouterLink>
 </template>
 
 <style scoped>
 .playlist-card {
-  display: flex;
-  position: relative;
-  flex-direction: column;
-  padding: 1rem;
-  border-radius: 0.5rem;
-  margin-bottom: 1rem;
+  min-width: 0;
+  border-radius: var(--radius);
 }
 
-.image-box{
-  width: 160px;
-  height: 160px;
-  background-color: #333;
-  border-radius: 0.5rem;
+.empty {
+  display: grid;
+  place-items: center;
+  color: var(--text-muted);
 }
 
-.playlist-card__image {
-  margin-right: 1rem;
+h3 {
+  margin-top: 0.625rem;
+  padding-bottom: 0.125rem;
+  font-size: 1rem;
+  font-weight: 600;
 }
 
-.playlist-card__image img {
-  width: 160px;
-  height: 160px;
-  object-fit: cover;
-  border-radius: 0.5rem;
-}
-
-.playlist-card__info h3 {
-  margin: 0;
-  color: white;
-  cursor: pointer;
-}
-
-.play-icon {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%);
-  width: 50px;
-  height: 50px;
-  color: white;
+.playlist-card:hover h3 {
+  color: var(--accent);
 }
 </style>

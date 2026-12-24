@@ -1,120 +1,102 @@
 <script setup>
 import ArtistCard from '@/components/ArtistCard.vue'
 import PlaylistCard from '@/components/PlaylistCard.vue'
-import { onMounted, ref } from 'vue'
+import { ref, watch } from 'vue'
 import SongCard from '../components/SongCard.vue'
 import { useAuth } from '../composables/useAuth'
 import { useSpotifyApi } from '../composables/useSpotifyApi'
+import { usePlaylistsStore } from '../stores/playlistsStore'
 
-const { getRecommendedTracks, getUserPlaylists, getTopArtists } = useSpotifyApi()
-const { isAuthenticated } = useAuth()
+const { getTopTracks, getTopArtists } = useSpotifyApi()
+const { isAuthenticated, login } = useAuth()
+const { playlists, loadPlaylists } = usePlaylistsStore()
 
-const recommendedTracks = ref([])
-const userPlaylists = ref([])
+const topTracks = ref([])
 const topArtists = ref([])
+const loading = ref(false)
+const loadFailed = ref(false)
 
-onMounted(async () => {
-  recommendedTracks.value = await getRecommendedTracks()
-  userPlaylists.value = await getUserPlaylists()
-  userPlaylists.value = userPlaylists.value.slice(0, 5)
-  topArtists.value = await getTopArtists()
-})
+// Each section loads on its own, so one failing does not empty the others
+const loadHome = async () => {
+  loadFailed.value = false
+  loading.value = true
+  const results = await Promise.allSettled([
+    getTopTracks().then((tracks) => (topTracks.value = tracks)),
+    getTopArtists().then((artists) => (topArtists.value = artists)),
+    loadPlaylists()
+  ])
+  loadFailed.value = results.some((result) => result.status === 'rejected') || !!playlists.error
+  loading.value = false
+}
+
+watch(
+  isAuthenticated,
+  (loggedIn) => {
+    if (loggedIn) loadHome()
+  },
+  { immediate: true }
+)
 </script>
 
 <template>
-  <main>
-    <section class="" v-if="isAuthenticated">
-      <div class=""><h2 class="heading">Recommended tracks</h2></div>
-      <div class="flex" v-if="recommendedTracks?.length">
-        <SongCard v-for="track in recommendedTracks" :key="track.id" :track="track" />
-      </div>
+  <div v-if="isAuthenticated" class="page">
+    <h1 class="page-title">Home</h1>
+    <p v-if="loadFailed" class="notice" role="alert">Some of your music could not be loaded.</p>
+    <p v-else-if="loading && !topTracks.length" class="notice">Loading...</p>
 
-      <div class="flex-align-center between w-90 gap-2">
-        <h2 class="heading">My Playlists</h2>
-        <a href="/playlists" class="">show all</a>
-      </div>
-
-      <div class="flex flex-wrap" v-if="userPlaylists?.length">
-        <PlaylistCard v-for="playlist in userPlaylists" :key="playlist.id" :playlist="playlist" />
-      </div>
-
-      <div class="top-artists" v-if="topArtists?.length">
-        <div class="flex-align-center between w-90">
-          <h2 class="heading">Top Artists</h2>
-          <a href="/artists" class="">show all</a>
-        </div>
-        <div class="flex gap-2 flex-wrap mt-2">
-          <ArtistCard v-for="artist in topArtists" :key="artist.id" :artist="artist" />
-        </div>
+    <section v-if="topTracks.length" class="section">
+      <div class="section-head"><h2>Your top tracks</h2></div>
+      <div class="card-grid">
+        <SongCard v-for="track in topTracks" :key="track.id" :track="track" />
       </div>
     </section>
 
-    <section v-else class="hero">
-      <h1>Muse Music</h1>
-      <p class="log-in-statement">Please log in to explore muse</p>
+    <section v-if="playlists.items.length" class="section">
+      <div class="section-head">
+        <h2>My playlists</h2>
+        <RouterLink to="/playlists" class="link">Show all</RouterLink>
+      </div>
+      <div class="card-grid">
+        <PlaylistCard
+          v-for="playlist in playlists.items.slice(0, 5)"
+          :key="playlist.id"
+          :playlist="playlist"
+        />
+      </div>
     </section>
-  </main>
+
+    <section v-if="topArtists.length" class="section">
+      <div class="section-head"><h2>Top artists</h2></div>
+      <div class="card-grid">
+        <ArtistCard v-for="artist in topArtists" :key="artist.id" :artist="artist" />
+      </div>
+    </section>
+  </div>
+
+  <div v-else class="page hero">
+    <h1>Your Spotify, without the noise.</h1>
+    <p>Play your playlists and liked songs, line up what comes next, and build new playlists.</p>
+    <button type="button" class="btn btn-primary" @click="login">Log in with Spotify</button>
+  </div>
 </template>
 
 <style scoped>
-.heading {
-  color: white;
-  font-weight: 600;
-  font-size: 2rem;
-}
-
-main {
-  display: flex;
-  justify-content: center;
-  flex-direction: column;
-  margin: 2rem 0;
-}
-
-@media (min-width: 768px) {
-  main {
-    padding: 0 2rem;
-  }
-}
-
-.frame {
-  margin: 0 auto;
-  width: 100%;
-  text-align: center;
-}
-ul {
-  display: flex;
-  flex-wrap: wrap;
-  margin: 0;
-}
 .hero {
-  text-align: center;
-}
-
-.hero p {
-  font-size: 1.5rem;
-  margin-top: 1rem;
+  padding-top: clamp(3rem, 14vh, 9rem);
 }
 
 .hero h1 {
-  color: hsla(160, 100%, 37%, 1);
-  font-size: 5rem;
-  font-weight: 600;
-}
-.top-artists {
-  margin-top: 2rem;
-
-  .artist-name {
-    font-size: 1.2rem;
-    font-weight: 500;
-    color: white;
-  }
+  max-width: 12ch;
+  font-size: clamp(2.75rem, 9vw, 6rem);
+  font-weight: 750;
+  letter-spacing: -0.035em;
+  line-height: 1;
 }
 
-.artist-image {
-  width: 11rem;
-  height: 11rem;
-  border-radius: 50%;
-  margin: 0 auto;
-  margin-bottom: 1rem;
+.hero p {
+  max-width: 42ch;
+  margin: 1.5rem 0 2rem;
+  font-size: 1.125rem;
+  color: var(--text-muted);
 }
 </style>

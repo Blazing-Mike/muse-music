@@ -2,97 +2,112 @@
 import ArtistCard from '@/components/ArtistCard.vue'
 import IconSearch from '@/components/icons/IconSearch.vue'
 import PlaylistCard from '@/components/PlaylistCard.vue'
-import SongCard from '@/components/SongCard.vue'
-import { ref } from 'vue'
-import { fetchWebApi } from '../utils/fetchWebApi'
+import TrackRow from '@/components/TrackRow.vue'
+import { computed, ref, watch } from 'vue'
+import { useSpotifyApi } from '../composables/useSpotifyApi'
+import { usePlayerStore } from '../stores/playerStore'
+
+const { search } = useSpotifyApi()
+const { playTrack } = usePlayerStore()
+
+const emptyResults = () => ({ artists: [], playlists: [], tracks: [] })
 
 const query = ref('')
-const results = ref({ artists: { items: [] }, playlists: { items: [] }, tracks: { items: [] } })
+const results = ref(emptyResults())
 const loading = ref(false)
+const error = ref('')
+const hasResults = computed(() => Object.values(results.value).some((items) => items.length))
 
-const handleSearch = async () => {
-  if (!query.value) {
-    results.value = { artists: { items: [] }, playlists: { items: [] }, tracks: { items: [] } }
+watch(query, (newQuery, _, onCleanup) => {
+  const term = newQuery.trim()
+  let isStale = false
+  error.value = ''
+
+  if (!term) {
+    results.value = emptyResults()
+    loading.value = false
     return
   }
-  loading.value = true
 
-  try {
-    const response = await fetchWebApi(
-      `v1/search?q=${query.value}&type=artist,playlist,track`,
-      'GET'
-    )
-    results.value = {
-      artists: { items: response.artists.items.slice(0, 6) },
-      playlists: { items: response.playlists.items.slice(0, 5) },
-      tracks: { items: response.tracks.items.slice(0, 5) }
+  loading.value = true
+  // Wait for a pause in typing, and ignore replies to older queries
+  const timer = setTimeout(async () => {
+    try {
+      const found = await search(term)
+      if (!isStale) results.value = found
+    } catch {
+      if (!isStale) {
+        results.value = emptyResults()
+        error.value = 'Search failed, please try again.'
+      }
+    } finally {
+      if (!isStale) loading.value = false
     }
-  } catch (error) {
-    console.error('Error fetching search results:', error)
-  } finally {
-    loading.value = false
-  }
-}
+  }, 300)
+
+  onCleanup(() => {
+    isStale = true
+    clearTimeout(timer)
+  })
+})
 </script>
 
 <template>
-  <section class="search">
-    <div class="search-container">
-      <IconSearch class="icon-search" v-if="!query" />
+  <div class="page">
+    <h1 class="page-title">Search</h1>
+    <div class="search-box">
+      <IconSearch class="icon-search" aria-hidden="true" />
       <input
         v-model="query"
-        @input="handleSearch"
-        placeholder="Search for artists, playlists, or songs"
+        type="search"
+        aria-label="Search for artists, playlists, or songs"
+        placeholder="Artists, playlists, or songs"
       />
     </div>
 
-    <div v-if="loading">Loading...</div>
+    <p v-if="error" class="notice" role="alert">{{ error }}</p>
+    <p v-else-if="loading && !hasResults" class="notice">Searching...</p>
+    <p v-else-if="!loading && query.trim() && !hasResults" class="notice">
+      Nothing found for "{{ query.trim() }}".
+    </p>
 
-    <div v-if="results.tracks.items.length">
-      <div class="flex-align-center between mx-auto">
-        <h2 class="heading">Songs</h2>
+    <section v-if="results.tracks.length" class="section">
+      <div class="section-head"><h2>Songs</h2></div>
+      <ul>
+        <TrackRow
+          v-for="track in results.tracks"
+          :key="track.id"
+          :track="track"
+          @play="playTrack(track)"
+        />
+      </ul>
+    </section>
+
+    <section v-if="results.artists.length" class="section">
+      <div class="section-head"><h2>Artists</h2></div>
+      <div class="card-grid">
+        <ArtistCard v-for="artist in results.artists" :key="artist.id" :artist="artist" />
       </div>
+    </section>
 
-      <div class="flex">
-        <SongCard v-for="track in results.tracks.items" :key="track.id" :track="track" />
+    <section v-if="results.playlists.length" class="section">
+      <div class="section-head"><h2>Playlists</h2></div>
+      <div class="card-grid">
+        <PlaylistCard
+          v-for="playlist in results.playlists"
+          :key="playlist.id"
+          :playlist="playlist"
+        />
       </div>
-    </div>
-
-    <div v-if="!loading && query">
-      <div v-if="results.artists.items.length">
-        <div class="flex-align-center between mx-auto">
-          <h2 class="heading">Artists</h2>
-        </div>
-
-        <div class="flex-center mt-2 gap-3">
-          <ArtistCard v-for="artist in results.artists.items" :key="artist.id" :artist="artist" />
-        </div>
-      </div>
-      <div v-if="results.playlists.items.length">
-        <div class="flex-align-center between w-90 mt-2">
-          <h2 class="heading">My Playlists</h2>
-          <a href="/playlists" class="">show all</a>
-        </div>
-
-        <div class="flex-center gap-2">
-          <PlaylistCard
-            v-for="playlist in results.playlists.items"
-            :key="playlist.id"
-            :playlist="playlist"
-          />
-        </div>
-      </div>
-    </div>
-  </section>
+    </section>
+  </div>
 </template>
 
 <style scoped>
-.search {
-  margin: 1rem;
-}
-
-.search-container {
+.search-box {
   position: relative;
+  max-width: 34rem;
+  margin-top: 1.25rem;
 }
 
 .icon-search {
@@ -100,57 +115,17 @@ const handleSearch = async () => {
   top: 50%;
   left: 1rem;
   transform: translateY(-50%);
+  width: 1.25rem;
+  height: 1.25rem;
+  color: var(--text-muted);
 }
 
 input {
   width: 100%;
-  padding: 1rem 0.5rem;
-  color: white;
-  margin-bottom: 1rem;
-  font-size: 1rem;
-  background: black;
-  border: 1px solid var(--color-background);
-  border-radius: 4px;
-  outline: none;
-  display: flex;
-}
-
-input::placeholder {
-  padding-left: 2rem;
-}
-
-h2 {
-  margin-top: 1rem;
-}
-
-ul {
-  list-style-type: none;
-  padding: 0;
-}
-
-li {
-  margin-bottom: 0.5rem;
-  padding: 0.5rem;
-  border-radius: 4px;
-}
-
-.heading {
-  color: white;
-  font-size: 1.5rem;
-  font-weight: 600;
-}
-
-@media (min-width: 768px) {
-  input {
-    width: 50%;
-  }
-
-  .search {
-    margin: 2rem 3rem;
-  }
-
-  .heading {
-    font-size: 2rem;
-  }
+  min-height: 3rem;
+  padding: 0 1rem 0 3rem;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 99px;
 }
 </style>
